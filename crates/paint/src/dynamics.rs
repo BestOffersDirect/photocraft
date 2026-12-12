@@ -231,6 +231,8 @@ impl Smoother {
             let cur = pull(&pos, &p, 1.0 - amount.min(0.95));
             self.pos = Some(cur);
             out.push(cur);
+            // The newest sample, so the first timed step heads on from it.
+            (self.target, self.moved_at, self.stepped_at) = (Some(p), p.time, p.time);
             return;
         }
         // Every pen sample is a sample of its own: the canvas stamps the samples of one frame with
@@ -250,9 +252,12 @@ impl Smoother {
         let a = smoothing_pull(amount);
         let target = self.target.unwrap_or(p);
         // Stroke Catch-Up's steps for the time since the pointer last moved, towards where it was.
-        let due = if self.cfg.catch_up { ((p.time - self.moved_at) / CATCH_UP_STEP_MS).floor().clamp(0.0, MAX_CATCH_UP_STEPS) } else { 0.0 };
+        let since = (p.time - self.moved_at) / CATCH_UP_STEP_MS;
+        let due = if self.cfg.catch_up && since.is_finite() { since.floor().max(0.0) } else { 0.0 };
         let mut cur = pos;
-        for _ in 0..(due - self.catch_up_steps).max(0.0) as usize {
+        // At most MAX_CATCH_UP_STEPS per report; the rest of a long gap is skipped, not owed, so a
+        // pointer held for minutes keeps stepping (and an airbrush keeps building up).
+        for _ in 0..(due - self.catch_up_steps).clamp(0.0, MAX_CATCH_UP_STEPS) as usize {
             cur = pull(&cur, &target, a);
             out.push(cur);
         }

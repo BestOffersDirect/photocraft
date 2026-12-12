@@ -121,3 +121,31 @@ fn the_pulled_string_rings_the_brush_end_from_the_press_on() {
         assert_eq!(s.pulled_string(), None, "{cfg:?}");
     }
 }
+
+/// Samples without timestamps, then timed ones: the first timed step heads on from the newest
+/// untimed sample, not back towards the first point.
+#[test]
+fn a_stroke_that_gains_timestamps_keeps_going_forward() {
+    let cfg = Smoothing { amount: 0.5, catch_up: false, catch_up_on_end: false, ..Default::default() };
+    let at = |x: f64, time: f64| StrokePoint { time, ..StrokePoint::new(x, 0.0, 1.0) };
+    let out = smooth_points(&cfg, 1.0, &[at(0.0, 0.0), at(100.0, 0.0), at(200.0, 0.0), at(300.0, 16.0), at(400.0, 32.0)]);
+    assert!(out.windows(2).all(|w| w[1].x >= w[0].x), "the brush steps back: {:?}", out.iter().map(|p| p.x).collect::<Vec<_>>());
+}
+
+/// A pointer held still for minutes keeps taking catch-up steps, each with its own time, so an
+/// airbrush keeps building up; only the steps one report takes are bounded.
+#[test]
+fn catch_up_keeps_stepping_through_a_long_hold() {
+    let cfg = Smoothing { amount: 0.5, catch_up: true, catch_up_on_end: false, ..Default::default() };
+    let mut s = Smoother::new(&cfg, 1.0);
+    let mut out = Vec::new();
+    s.push(StrokePoint::new(0.0, 0.0, 1.0), &mut out);
+    s.push(StrokePoint { time: 16.0, ..StrokePoint::new(100.0, 0.0, 1.0) }, &mut out);
+    let mut t = 16.0;
+    while t < 30_000.0 {
+        t += 16.0;
+        s.push(StrokePoint { time: t, ..StrokePoint::new(100.0, 0.0, 1.0) }, &mut out);
+    }
+    let late = out.iter().filter(|p| p.time > 25_000.0).count();
+    assert!(late > 50, "after 25 s held the brush still steps: {late} steps");
+}
